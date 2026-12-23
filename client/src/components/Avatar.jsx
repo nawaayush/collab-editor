@@ -15,10 +15,11 @@ export default function Avatar({ username, userId, size = 'md', className = '' }
     <div
       className={`
         inline-flex items-center justify-center rounded-full font-semibold text-white
+        ring-2 ring-white/10 shadow-lg
         ${sizes[size]}
         ${className}
       `}
-      style={{ backgroundColor: color }}
+      style={{ background: `linear-gradient(135deg, ${color}, ${color}cc)` }}
       title={username}
       aria-label={username}
     >

@@ -4,9 +4,7 @@ import { Editor as MonacoEditor } from '@monaco-editor/react'
 import toast from 'react-hot-toast'
 import { useSocket } from '../context/SocketContext'
 import { useTheme } from '../context/ThemeContext'
-import { LANGUAGES, DEFAULT_CODE, PISTON_API_URL, getInitials, getAvatarColor } from '../utils/constants'
-import Button from '../components/Button'
-import Card from '../components/Card'
+import { LANGUAGES, DEFAULT_CODE, PISTON_API_URL } from '../utils/constants'
 import Avatar from '../components/Avatar'
 import {
   Code,
@@ -20,6 +18,8 @@ import {
   Play,
   Loader2,
   XCircle,
+  Check,
+  ArrowLeft,
 } from 'lucide-react'
 
 const PISTON_RUNTIMES = {
@@ -50,24 +50,22 @@ export default function Editor() {
   const lastCodeRef = useRef('')
 
   // UI state
-  const [showChat, setShowChat] = useState(false)
-  const [showOutput, setShowOutput] = useState(true)
-  const [activePanel, setActivePanel] = useState('output') // 'output' | 'chat'
+  const [activePanel, setActivePanel] = useState('output')
   const [messages, setMessages] = useState([])
   const [newMessage, setNewMessage] = useState('')
   const [output, setOutput] = useState('')
   const [isRunning, setIsRunning] = useState(false)
   const [runError, setRunError] = useState(null)
   const [showLangMenu, setShowLangMenu] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
 
   // Initialize socket listeners
   useEffect(() => {
     if (!socket?.connected) return
 
-    // Join room
     emit('join-room', { roomId, username })
 
-    // Socket event handlers
     const handleUserJoined = (data) => {
       setUsers(data.users)
       setCurrentUserId(data.userId)
@@ -77,11 +75,14 @@ export default function Editor() {
         setCode(data.code)
         lastCodeRef.current = data.code
       }
+      if (data.language) {
+        setLanguage(data.language)
+      }
     }
 
     const handleUserLeft = (data) => {
       setUsers(data.users)
-      toast(`${data.username} left the room`, { icon: '👋' })
+      toast(`${data.username} left the room`, { icon: '👋', style: { background: 'var(--color-surface-elevated)', color: 'var(--color-text)' } })
     }
 
     const handleCodeUpdate = (data) => {
@@ -96,6 +97,7 @@ export default function Editor() {
       setIsRemoteChange(true)
       setCode(data.code)
       lastCodeRef.current = data.code
+      if (data.language) setLanguage(data.language)
     }
 
     const handleLanguageChange = (data) => {
@@ -126,13 +128,11 @@ export default function Editor() {
     }
   }, [socket, roomId, username, emit, on, off, currentUserId])
 
-  // Handle code changes from Monaco
-  const handleEditorChange = useCallback((value, event) => {
+  const handleEditorChange = useCallback((value) => {
     if (isRemoteChange) {
       setIsRemoteChange(false)
       return
     }
-
     if (value !== lastCodeRef.current) {
       lastCodeRef.current = value
       setCode(value)
@@ -140,19 +140,19 @@ export default function Editor() {
     }
   }, [roomId, currentUserId, emit, isRemoteChange])
 
-  // Handle language change
   const handleLanguageChange = (newLanguage) => {
     setLanguage(newLanguage)
     emit('language-change', { roomId, language: newLanguage, userId: currentUserId })
+    setShowLangMenu(false)
   }
 
-  // Copy room ID
-  const copyRoomId = () => {
-    navigator.clipboard.writeText(roomId)
-    toast.success('Room ID copied to clipboard!')
+  const copyRoomId = async () => {
+    await navigator.clipboard.writeText(roomId)
+    setCopied(true)
+    toast.success('Room ID copied!')
+    setTimeout(() => setCopied(false), 2000)
   }
 
-  // Run code via Piston API
   const handleRunCode = async () => {
     if (!code.trim()) {
       toast.error('No code to run')
@@ -186,7 +186,7 @@ export default function Editor() {
       if (data.run && data.run.output) {
         setOutput(data.run.output)
         if (data.run.code !== 0) {
-          setRunError(`Process exited with code ${data.run.code}`)
+          setRunError(`Exit code ${data.run.code}`)
         }
       } else if (data.compile && data.compile.output) {
         setOutput(data.compile.output)
@@ -194,7 +194,7 @@ export default function Editor() {
       } else if (data.message) {
         setRunError(data.message)
       } else {
-        setOutput('Code executed successfully (no output)')
+        setOutput('✅ Code executed successfully (no output)')
       }
     } catch (error) {
       setRunError('Failed to execute code. Please try again.')
@@ -204,7 +204,6 @@ export default function Editor() {
     }
   }
 
-  // Send chat message
   const handleSendMessage = () => {
     if (!newMessage.trim()) return
     const message = {
@@ -217,70 +216,77 @@ export default function Editor() {
     setNewMessage('')
   }
 
-  // Handle leave room
   const handleLeaveRoom = () => {
     navigate('/')
   }
 
-  // Get current language info
   const currentLang = LANGUAGES.find(l => l.id === language) || LANGUAGES[0]
 
-  // Check if user is in users list (for avatar colors)
-  const currentUser = users.find(u => u.id === currentUserId)
-
   return (
-    <div className="h-screen flex flex-col bg-[var(--color-background)]">
+    <div className="h-screen flex flex-col bg-[var(--color-background)] relative overflow-hidden">
+      {/* Subtle grid background */}
+      <div className="fixed inset-0 grid-bg opacity-30 pointer-events-none" />
+
       {/* Top Bar */}
-      <header className="border-b border-[var(--color-border)] bg-[var(--color-surface)] flex-shrink-0">
-        <div className="max-w-full mx-auto px-4 h-14 flex items-center justify-between">
-          {/* Left: Logo & Room Info */}
-          <div className="flex items-center gap-4">
-            <div className="w-8 h-8 rounded-lg bg-[var(--color-primary)] flex items-center justify-center">
-              <Code className="w-5 h-5 text-[var(--color-background)]" />
+      <header className="relative z-20 border-b border-[var(--color-border)]/50 backdrop-blur-xl bg-[var(--color-background)]/70">
+        <div className="px-4 h-14 flex items-center justify-between gap-4">
+          {/* Left: Back + Logo + Room Info */}
+          <div className="flex items-center gap-3">
+            <button
+              onClick={handleLeaveRoom}
+              className="p-2 rounded-lg hover:bg-[var(--color-surface-hover)] transition-colors text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
+              title="Leave Room"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/30">
+              <Code className="w-4 h-4 text-white" />
             </div>
-            <div>
-              <h1 className="font-bold text-[var(--color-text)]">Collab Editor</h1>
+            <div className="hidden sm:block">
+              <h1 className="font-bold text-[var(--color-text)] text-sm tracking-tight">Collab Editor</h1>
               <p className="text-xs text-[var(--color-text-muted)] font-mono">Room: {roomId.slice(0, 8)}...</p>
             </div>
           </div>
 
           {/* Center: Language Selector & Theme */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             {/* Language Selector */}
             <div className="relative">
               <button
                 onClick={() => setShowLangMenu(!showLangMenu)}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--color-surface-hover)] border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-border)] transition-colors"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-hover)] transition-all duration-200"
               >
                 <span className="font-mono">{currentLang.label}</span>
-                <ChevronDown className="w-4 h-4" />
+                <ChevronDown className={`w-4 h-4 transition-transform ${showLangMenu ? 'rotate-180' : ''}`} />
               </button>
               {showLangMenu && (
-                <div className="absolute right-0 mt-1 w-40 glassy rounded-lg shadow-lg py-1 z-50 animate-fade-in">
-                  {LANGUAGES.map(lang => (
-                    <button
-                      key={lang.id}
-                      onClick={() => {
-                        handleLanguageChange(lang.id)
-                        setShowLangMenu(false)
-                      }}
-                      className={`w-full px-3 py-2 text-left text-sm transition-colors ${
-                        language === lang.id
-                          ? 'bg-[var(--color-primary)]/20 text-[var(--color-primary)]'
-                          : 'text-[var(--color-text)] hover:bg-[var(--color-surface-hover)]'
-                      }`}
-                    >
-                      {lang.label}
-                    </button>
-                  ))}
-                </div>
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowLangMenu(false)} />
+                  <div className="absolute right-0 mt-2 w-48 glass rounded-xl shadow-2xl py-2 z-50 animate-fade-in border border-[var(--color-border)]">
+                    {LANGUAGES.map(lang => (
+                      <button
+                        key={lang.id}
+                        onClick={() => handleLanguageChange(lang.id)}
+                        className={`w-full px-4 py-2.5 text-left text-sm transition-all duration-200 flex items-center gap-3 ${
+                          language === lang.id
+                            ? 'bg-indigo-500/10 text-indigo-400'
+                            : 'text-[var(--color-text)] hover:bg-[var(--color-surface-hover)]'
+                        }`}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-current" />
+                        {lang.label}
+                        {language === lang.id && <Check className="w-4 h-4 ml-auto" />}
+                      </button>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
 
             {/* Theme Toggle */}
             <button
               onClick={toggleTheme}
-              className="p-2 rounded-lg bg-[var(--color-surface-hover)] border border-[var(--color-border)] hover:bg-[var(--color-border)] transition-colors"
+              className="p-2 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] hover:bg-[var(--color-surface-hover)] transition-all duration-200 text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             >
               {theme === 'dark' ? (
@@ -297,52 +303,66 @@ export default function Editor() {
 
           {/* Right: Copy Room ID, Run Code, Leave */}
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" onClick={copyRoomId} title="Copy Room ID">
-              <Copy className="w-5 h-5" />
-            </Button>
-            <Button
-              variant="primary"
-              size="md"
+            <button
+              onClick={copyRoomId}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] text-sm font-medium text-[var(--color-text-muted)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text)] transition-all duration-200"
+              title="Copy Room ID"
+            >
+              {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              <span className="hidden sm:inline">{copied ? 'Copied!' : 'Copy ID'}</span>
+            </button>
+            <button
               onClick={handleRunCode}
               disabled={isRunning || !code.trim()}
-              loading={isRunning}
-              className="hidden sm:flex"
+              className="flex items-center gap-2 px-4 py-1.5 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-sm font-semibold shadow-lg shadow-emerald-500/30 hover:shadow-emerald-500/50 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
             >
-              <Play className="w-4 h-4" />
-              Run
-            </Button>
-            <Button variant="danger" size="icon" onClick={handleLeaveRoom} title="Leave Room">
+              {isRunning ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Play className="w-4 h-4" />
+              )}
+              <span className="hidden sm:inline">Run</span>
+            </button>
+            <button
+              onClick={handleLeaveRoom}
+              className="p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 transition-all duration-200"
+              title="Leave Room"
+            >
               <X className="w-5 h-5" />
-            </Button>
+            </button>
           </div>
         </div>
-
-        {/* Language dropdown menu state */}
-        {showLangMenu && (
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setShowLangMenu(false)}
-            aria-hidden="true"
-          />
-        )}
       </header>
 
       {/* Main Layout */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex overflow-hidden relative z-10">
         {/* Left Sidebar: Users */}
-        <aside className="w-64 border-r border-[var(--color-border)] bg-[var(--color-surface)] flex-shrink-0 flex flex-col">
-          <div className="p-4 border-b border-[var(--color-border)]">
-            <h2 className="font-semibold text-[var(--color-text)] flex items-center gap-2">
-              <Users className="w-5 h-5" />
-              Collaborators ({users.length})
-            </h2>
+        <aside className={`border-r border-[var(--color-border)]/50 bg-[var(--color-surface)]/50 backdrop-blur-xl flex-shrink-0 flex flex-col transition-all duration-300 ${sidebarOpen ? 'w-64' : 'w-0 overflow-hidden'}`}>
+          <div className="p-4 border-b border-[var(--color-border)]/50">
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold text-[var(--color-text)] flex items-center gap-2 text-sm">
+                <Users className="w-4 h-4 text-indigo-400" />
+                Collaborators
+                <span className="px-2 py-0.5 rounded-full bg-[var(--color-surface-hover)] text-xs text-[var(--color-text-muted)]">
+                  {users.length}
+                </span>
+              </h2>
+              <button
+                onClick={() => setSidebarOpen(false)}
+                className="p-1 rounded hover:bg-[var(--color-surface-hover)] transition-colors text-[var(--color-text-muted)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {users.map(user => (
               <div
                 key={user.id}
-                className={`flex items-center gap-3 p-2 rounded-lg transition-colors ${
-                  user.id === currentUserId ? 'bg-[var(--color-primary)]/10' : 'hover:bg-[var(--color-surface-hover)]'
+                className={`flex items-center gap-3 p-3 rounded-xl transition-all duration-200 ${
+                  user.id === currentUserId
+                    ? 'bg-indigo-500/10 border border-indigo-500/20'
+                    : 'hover:bg-[var(--color-surface-hover)] border border-transparent'
                 }`}
               >
                 <Avatar
@@ -351,34 +371,52 @@ export default function Editor() {
                   size="md"
                 />
                 <div className="flex-1 min-w-0">
-                  <p className="font-medium text-[var(--color-text)] truncate">
-                    {user.username} {user.id === currentUserId && '(You)'}
+                  <p className="font-medium text-[var(--color-text)] truncate text-sm">
+                    {user.username} {user.id === currentUserId && <span className="text-[var(--color-text-muted)]">(You)</span>}
                   </p>
                   {user.isOwner && (
-                    <span className="text-xs text-[var(--color-primary)]">Owner</span>
+                    <span className="text-xs text-indigo-400 font-medium">Owner</span>
                   )}
                 </div>
                 {user.id === currentUserId && (
-                  <span className="w-2 h-2 rounded-full bg-[#3fb950]" title="Connected" />
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-lg shadow-emerald-400/50 animate-pulse" />
                 )}
               </div>
             ))}
             {users.length === 0 && (
-              <p className="text-center text-[var(--color-text-muted)] py-8">Waiting for users...</p>
+              <div className="text-center py-8">
+                <div className="w-12 h-12 rounded-full bg-[var(--color-surface-hover)] flex items-center justify-center mx-auto mb-3">
+                  <Users className="w-6 h-6 text-[var(--color-text-muted)]" />
+                </div>
+                <p className="text-sm text-[var(--color-text-muted)]">Waiting for users...</p>
+              </div>
             )}
           </div>
-          <div className="p-4 border-t border-[var(--color-border)]">
-            <Button variant="danger" onClick={handleLeaveRoom} className="w-full" size="sm">
+          <div className="p-4 border-t border-[var(--color-border)]/50">
+            <button
+              onClick={handleLeaveRoom}
+              className="w-full px-4 py-2.5 rounded-xl bg-red-500/10 text-red-400 font-medium text-sm hover:bg-red-500/20 transition-all duration-200 flex items-center justify-center gap-2"
+            >
               <X className="w-4 h-4" />
               Leave Room
-            </Button>
+            </button>
           </div>
         </aside>
+
+        {/* Toggle Sidebar Button (when closed) */}
+        {!sidebarOpen && (
+          <button
+            onClick={() => setSidebarOpen(true)}
+            className="absolute left-4 top-4 z-20 p-2 rounded-lg glass border border-[var(--color-border)] hover:bg-[var(--color-surface-hover)] transition-all duration-200 text-[var(--color-text-muted)]"
+          >
+            <Users className="w-5 h-5" />
+          </button>
+        )}
 
         {/* Main Editor Area */}
         <main className="flex-1 flex flex-col min-w-0 relative">
           {/* Monaco Editor */}
-          <div className="flex-1 relative" style={{ height: 'calc(100% - 200px)', minHeight: 300 }}>
+          <div className="flex-1 relative overflow-hidden">
             <MonacoEditor
               ref={editorRef}
               height="100%"
@@ -400,68 +438,79 @@ export default function Editor() {
                 smoothScrolling: true,
                 cursorBlinking: 'smooth',
                 cursorSmoothCaretAnimation: 'on',
+                padding: { top: 16, bottom: 16 },
+                fontLigatures: true,
               }}
               defaultValue={DEFAULT_CODE[language] || ''}
             />
           </div>
 
           {/* Bottom Panel: Output & Chat */}
-          <div className="border-t border-[var(--color-border)] bg-[var(--color-surface)] flex-shrink-0">
+          <div className="border-t border-[var(--color-border)]/50 bg-[var(--color-surface)]/50 backdrop-blur-xl flex-shrink-0">
             {/* Panel Tabs */}
-            <div className="flex border-b border-[var(--color-border)] px-2">
+            <div className="flex border-b border-[var(--color-border)]/50 px-2">
               <button
                 onClick={() => setActivePanel('output')}
-                className={`flex items-center gap-2 px-4 py-2 text-sm font-medium transition-colors ${
+                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-all duration-200 relative ${
                   activePanel === 'output'
-                    ? 'text-[var(--color-primary)] border-b-2 border-[var(--color-primary)]'
+                    ? 'text-indigo-400'
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
                 }`}
               >
                 <Terminal className="w-4 h-4" />
                 Output
+                {activePanel === 'output' && (
+                  <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-gradient-to-r from-indigo-500 to-pink-500 rounded-full" />
+                )}
               </button>
               <button
                 onClick={() => setActivePanel('chat')}
-                className={`flex items-center gap-2 px-4 py-2 text-sm font-medium transition-colors ${
+                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-all duration-200 relative ${
                   activePanel === 'chat'
-                    ? 'text-[var(--color-primary)] border-b-2 border-[var(--color-primary)]'
+                    ? 'text-indigo-400'
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
                 }`}
               >
                 <MessageSquare className="w-4 h-4" />
                 Chat
                 {messages.length > 0 && (
-                  <span className="w-5 h-5 text-xs bg-[var(--color-primary)] text-[var(--color-background)] rounded-full flex items-center justify-center">
-                {messages.length > 99 ? '99+' : messages.length}
-              </span>
+                  <span className="w-5 h-5 text-xs bg-indigo-500 text-white rounded-full flex items-center justify-center font-semibold">
+                    {messages.length > 99 ? '99+' : messages.length}
+                  </span>
+                )}
+                {activePanel === 'chat' && (
+                  <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-gradient-to-r from-indigo-500 to-pink-500 rounded-full" />
                 )}
               </button>
             </div>
 
             {/* Panel Content */}
-            <div className="h-64 overflow-hidden">
+            <div className="h-56 overflow-hidden">
               {/* Output Panel */}
               {activePanel === 'output' && (
                 <div className="h-full flex flex-col">
-                  <div className="p-3 border-b border-[var(--color-border)] flex items-center justify-between">
-                    <span className="text-sm font-medium text-[var(--color-text-muted)]">Console Output</span>
+                  <div className="px-4 py-2 border-b border-[var(--color-border)]/50 flex items-center justify-between">
+                    <span className="text-xs font-medium text-[var(--color-text-muted)] uppercase tracking-wider">Console Output</span>
                     {runError && (
-                      <span className="text-xs text-[#f85149] flex items-center gap-1">
-                        <XCircle className="w-3 h-3" />
+                      <span className="text-xs text-red-400 flex items-center gap-1.5">
+                        <XCircle className="w-3.5 h-3.5" />
                         {runError}
                       </span>
                     )}
                   </div>
-                  <div className="flex-1 overflow-y-auto p-3 font-mono text-sm text-[var(--color-text)] bg-[var(--color-background)]">
+                  <div className="flex-1 overflow-y-auto p-4 font-mono text-sm text-[var(--color-text)] bg-[var(--color-background)]/50">
                     {isRunning ? (
-                      <div className="flex items-center gap-2 text-[var(--color-text-muted)]">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        Running code...
+                      <div className="flex items-center gap-3 text-[var(--color-text-muted)]">
+                        <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+                        <span>Running code...</span>
                       </div>
                     ) : output ? (
-                      <pre className="whitespace-pre-wrap word-break-break-all">{output}</pre>
+                      <pre className="whitespace-pre-wrap break-all leading-relaxed">{output}</pre>
                     ) : (
-                      <p className="text-[var(--color-text-muted)]">No output yet. Click "Run" to execute your code.</p>
+                      <div className="flex items-center gap-2 text-[var(--color-text-muted)]">
+                        <Terminal className="w-4 h-4" />
+                        <span>No output yet. Click "Run" to execute your code.</span>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -470,30 +519,35 @@ export default function Editor() {
               {/* Chat Panel */}
               {activePanel === 'chat' && (
                 <div className="h-full flex flex-col">
-                  <div className="flex-1 overflow-y-auto p-3 space-y-3">
+                  <div className="flex-1 overflow-y-auto p-4 space-y-3">
                     {messages.length === 0 ? (
-                      <p className="text-center text-[var(--color-text-muted)] py-8">No messages yet. Start the conversation!</p>
+                      <div className="flex flex-col items-center justify-center h-full text-[var(--color-text-muted)]">
+                        <MessageSquare className="w-10 h-10 mb-3 opacity-30" />
+                        <p className="text-sm">No messages yet. Start the conversation!</p>
+                      </div>
                     ) : (
                       messages.map((msg, index) => (
                         <div
                           key={index}
-                          className={`flex gap-2 ${msg.userId === currentUserId ? 'flex-row-reverse' : ''}`}
+                          className={`flex gap-3 ${msg.userId === currentUserId ? 'flex-row-reverse' : ''}`}
                         >
                           <Avatar
                             username={msg.username}
                             userId={msg.userId}
                             size="sm"
                           />
-                          <div className={`max-w-[70%] ${msg.userId === currentUserId ? 'text-right' : ''}`}>
-                            <div className={`inline-block px-3 py-2 rounded-2xl text-sm ${
+                          <div className={`max-w-[75%] ${msg.userId === currentUserId ? 'text-right' : ''}`}>
+                            <div className={`inline-block px-4 py-2.5 rounded-2xl text-sm ${
                               msg.userId === currentUserId
-                                ? 'bg-[var(--color-primary)] text-[var(--color-background)] rounded-tr-none'
-                                : 'bg-[var(--color-surface-hover)] text-[var(--color-text)] rounded-tl-none'
+                                ? 'bg-gradient-to-r from-indigo-500 to-pink-500 text-white rounded-tr-sm'
+                                : 'bg-[var(--color-surface-hover)] text-[var(--color-text)] rounded-tl-sm'
                             }`}>
-                              <p className="font-medium text-xs mb-0.5">{msg.username}</p>
-                              <p>{msg.text}</p>
+                              {msg.userId !== currentUserId && (
+                                <p className="font-semibold text-xs mb-1 opacity-80">{msg.username}</p>
+                              )}
+                              <p className="leading-relaxed">{msg.text}</p>
                             </div>
-                            <p className="text-xs text-[var(--color-text-muted)] mt-1 px-1">
+                            <p className="text-xs text-[var(--color-text-subtle)] mt-1 px-2">
                               {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             </p>
                           </div>
@@ -501,7 +555,7 @@ export default function Editor() {
                       ))
                     )}
                   </div>
-                  <div className="p-3 border-t border-[var(--color-border)]">
+                  <div className="p-3 border-t border-[var(--color-border)]/50">
                     <div className="flex gap-2">
                       <input
                         type="text"
@@ -509,16 +563,15 @@ export default function Editor() {
                         onChange={(e) => setNewMessage(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
                         placeholder="Type a message..."
-                        className="flex-1 px-3 py-2 rounded-lg bg-[var(--color-background)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent text-sm"
+                        className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-indigo-500/50 text-sm transition-all"
                       />
-                      <Button
-                        variant="primary"
-                        size="icon"
+                      <button
                         onClick={handleSendMessage}
                         disabled={!newMessage.trim()}
+                        className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-pink-500 text-white font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200"
                       >
-                        <Send className="w-5 h-5" />
-                      </Button>
+                        <Send className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 </div>

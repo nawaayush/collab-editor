@@ -16,18 +16,18 @@ const Input = forwardRef(({
       <input
         ref={ref}
         className={`
-          w-full px-3 py-2 rounded-lg border transition-colors duration-200
+          w-full px-4 py-2.5 rounded-xl border transition-all duration-200
           bg-[var(--color-surface)] text-[var(--color-text)]
           placeholder:text-[var(--color-text-muted)]
-          focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent
+          focus:outline-none focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/20
           disabled:opacity-50 disabled:cursor-not-allowed
-          ${error ? 'border-[#f85149] focus:ring-[#f85149]' : 'border-[var(--color-border)]'}
+          ${error ? 'border-red-500 focus:ring-red-500/20' : 'border-[var(--color-border)]'}
           ${className}
         `}
         {...props}
       />
       {error && (
-        <p className="mt-1.5 text-sm text-[#f85149]">{error}</p>
+        <p className="mt-1.5 text-sm text-red-400">{error}</p>
       )}
     </div>
   )
